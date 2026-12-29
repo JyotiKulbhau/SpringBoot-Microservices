@@ -9,6 +9,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.orderservice.client.ProductClient;
 import com.orderservice.client.UserClient;
+import com.orderservice.dto.Product;
 import com.orderservice.entity.CustomerOrder;
 import com.orderservice.repository.OrderRepository;
 
@@ -38,17 +39,17 @@ public class OrderService {
 		userClient.getUser(order.getUserId());
 
 		// 3. Fetch product details from Product-Service
-		Map<?, ?> product = productClient.getProduct(order.getProductId());
+		Product product = productClient.getProduct(order.getProductId());
 
 		// 4. Read the available stock
-		Object stockValue = product.get("quantity");
+		/*
+		 * Object stockValue = product.getQuantity(); if (!(stockValue instanceof
+		 * Number)) { throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+		 * "Invalid stock information received from Product-Service"); }
+		 */
+		//int availableStock = ((Number) stockValue).intValue();
+		int availableStock = product.getQuantity();
 
-		if (!(stockValue instanceof Number)) {
-			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-					"Invalid stock information received from Product-Service");
-		}
-
-		int availableStock = ((Number) stockValue).intValue();
 		int requestedQuantity = order.getQuantity();
 
 		// 5. Check whether enough stock is available
