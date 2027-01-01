@@ -49,6 +49,7 @@ public class ProductController {
 	@GetMapping("/{id}")
 	public Product getProductById(@PathVariable Long id) throws InterruptedException {
 		// Thread.sleep(5000); //uncomment for testing timeout
+		Thread.sleep(2000);
 		return productService.getProductById(id);
 	}
 

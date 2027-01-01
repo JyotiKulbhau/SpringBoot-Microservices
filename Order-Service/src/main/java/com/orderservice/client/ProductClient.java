@@ -13,6 +13,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.orderservice.dto.Product;
 
+import io.github.resilience4j.bulkhead.Bulkhead;
+import io.github.resilience4j.bulkhead.BulkheadConfig;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryRegistry;
 
@@ -23,26 +26,23 @@ public class ProductClient {
 	private final CircuitBreakerFactory<?, ?> circuitBreakerFactory;
 	private final RetryRegistry retryRegistry;
 	private final Retry productServiceRetry;
+	private final Bulkhead bulkHead;
 
 	public ProductClient(RestClient.Builder builder, @Value("${product.service.url}") String productServiceUrl,
 			CircuitBreakerFactory<?, ?> circuitBreakerFactory, RetryRegistry retryRegistry) {
 
 		System.out.println("Product URL = [" + productServiceUrl + "]");
 
-		//this.restClient = builder.baseUrl(productServiceUrl).build();
-		
-		//TimeOut
-		SimpleClientHttpRequestFactory requestFactory =
-		        new SimpleClientHttpRequestFactory();
+		// this.restClient = builder.baseUrl(productServiceUrl).build();
+
+		// TimeOut- Limits connection and response waiting time
+		SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
 
 		requestFactory.setConnectTimeout(Duration.ofSeconds(3));
 		requestFactory.setReadTimeout(Duration.ofSeconds(3));
 
-		this.restClient = builder
-		        .baseUrl(productServiceUrl)
-		        .requestFactory(requestFactory)
-		        .build();
-		
+		this.restClient = builder.baseUrl(productServiceUrl).requestFactory(requestFactory).build();
+
 		this.circuitBreakerFactory = circuitBreakerFactory;
 		this.retryRegistry = retryRegistry;
 
@@ -50,6 +50,11 @@ public class ProductClient {
 
 		this.productServiceRetry.getEventPublisher().onRetry(event -> System.out.println("RETRY ATTEMPT: "
 				+ event.getNumberOfRetryAttempts() + " | Error: " + event.getLastThrowable().getMessage()));
+
+		BulkheadConfig bulkheadConfig = BulkheadConfig.custom().maxConcurrentCalls(2).maxWaitDuration(Duration.ZERO)
+				.build();
+
+		this.bulkHead = Bulkhead.of("productServiceBulkhead", bulkheadConfig);
 	}
 
 	// 1. Get product details using only CircuitBreaker
@@ -64,23 +69,25 @@ public class ProductClient {
 	 * throwable -> getProductFallback(productId, throwable)); }
 	 */
 
-// with retry
+// with Bulkhead-restrict concurrent request calls, circuitBreaker-Protects against repeated service failures, retry-Retries failed requests
 	public Product getProduct(Long productId) {
 		CircuitBreaker circuitBreaker = circuitBreakerFactory.create("productService");
 
 		// Retry retry = retryRegistry.retry("productServiceRetry");
 		Retry retry = productServiceRetry;
-		System.out.println("retry===" + retry);
-		return circuitBreaker.run(
-				() -> retry.executeSupplier(
-						() -> restClient.get().uri("/products/{id}", productId).retrieve().body(Product.class)),
-				throwable -> getProductFallback(productId, throwable));
+		try {
+			return bulkHead.executeSupplier(() -> circuitBreaker.run(
+					() -> retry.executeSupplier(
+							() -> restClient.get().uri("/products/{id}", productId).retrieve().body(Product.class)),
+					throwable -> getProductFallback(productId, throwable)));
+		} catch (BulkheadFullException ex) {
+			System.out.println("Bulkhead rejected request: " + ex.getMessage());
+			return getProductFallback(productId, ex);
+		}
 	}
 
 	private Product getProductFallback(Long productId, Throwable throwable) {
-
 		System.out.println("Get Product fallback executed: " + throwable.getMessage());
-
 		throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
 				"Product service is currently unavailable. Please try again later.");
 	}
