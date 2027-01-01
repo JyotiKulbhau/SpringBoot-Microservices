@@ -1,9 +1,12 @@
 package com.orderservice.client;
 
+import java.time.Duration;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.client.circuitbreaker.CircuitBreaker;
 import org.springframework.cloud.client.circuitbreaker.CircuitBreakerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
@@ -26,7 +29,20 @@ public class ProductClient {
 
 		System.out.println("Product URL = [" + productServiceUrl + "]");
 
-		this.restClient = builder.baseUrl(productServiceUrl).build();
+		//this.restClient = builder.baseUrl(productServiceUrl).build();
+		
+		//TimeOut
+		SimpleClientHttpRequestFactory requestFactory =
+		        new SimpleClientHttpRequestFactory();
+
+		requestFactory.setConnectTimeout(Duration.ofSeconds(3));
+		requestFactory.setReadTimeout(Duration.ofSeconds(3));
+
+		this.restClient = builder
+		        .baseUrl(productServiceUrl)
+		        .requestFactory(requestFactory)
+		        .build();
+		
 		this.circuitBreakerFactory = circuitBreakerFactory;
 		this.retryRegistry = retryRegistry;
 
